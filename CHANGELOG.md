@@ -3,6 +3,16 @@
 Downloads are on the [releases page](https://github.com/medAmarFilali/hackerman/releases).
 Versions before 0.10.0 weren't published.
 
+## 0.14.1
+
+### Fixed
+
+- **Windows' media service using a lot of CPU.** Hackerman asked Windows for a new way in to
+  what's playing every 2 seconds, and Windows' "Now Playing" service (NPSMSvc) grew busier and
+  slower over days, to more than a core. Hackerman now asks once and keeps it. If that service
+  is slow to answer, the apps on the canvas no longer wait for it: they show without media
+  buttons until it answers. If it's busy already, restarting Windows clears it.
+
 ## 0.14.0
 
 ### Added
