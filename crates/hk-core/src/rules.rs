@@ -44,6 +44,8 @@ pub struct Rules {
     /// Where developer mode looks for projects' build folders. With none, it looks in the usual
     /// places in the user's own folder.
     pub dev_folders: Vec<String>,
+    /// Ask GitHub once a day whether there's a newer version, and say so.
+    pub check_for_updates: bool,
 }
 
 impl Default for Rules {
@@ -65,6 +67,7 @@ impl Default for Rules {
             media_shortcuts: MediaShortcuts::default(),
             memory_alerts: MemoryAlerts::default(),
             dev_folders: Vec::new(),
+            check_for_updates: true,
         }
     }
 }
@@ -195,6 +198,7 @@ mod tests {
         assert!(rules.media_control);
         assert!(rules.app_control);
         assert_eq!(rules.media_shortcuts, MediaShortcuts::default());
+        assert!(rules.check_for_updates);
     }
 
     #[test]

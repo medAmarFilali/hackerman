@@ -109,6 +109,8 @@ export interface Rules {
   memoryAlerts: MemoryAlerts;
   /** Where developer mode looks for projects. With none, the usual places. */
   devFolders: string[];
+  /** Ask GitHub once a day whether there's a newer version, and say so. */
+  checkForUpdates: boolean;
 }
 
 export interface MemoryAlerts {

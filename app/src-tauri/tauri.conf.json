@@ -24,9 +24,16 @@
       "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src ipc: http://ipc.localhost"
     }
   },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDRDMUU1MEI4MUE1N0Y1RDkKUldUWjlWY2F1RkFlVEFPZzlTTS9xZjFVWFdDMExqRFdLMGZiQ0gzMkxxcWF4UnhlUDVUTURhOE4K",
+      "endpoints": ["https://github.com/medAmarFilali/hackerman/releases/latest/download/latest.json"]
+    }
+  },
   "bundle": {
     "active": true,
     "targets": ["nsis"],
+    "createUpdaterArtifacts": true,
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
     "shortDescription": "Share one keyboard and mouse across several computers",
     "publisher": "Hackerman",

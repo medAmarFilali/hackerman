@@ -77,9 +77,16 @@ says exactly what it can do.
 
 ### Updating and uninstalling
 
-Hackerman doesn't update itself or contact anything outside your network, so watch the
-[releases page](https://github.com/medAmarFilali/hackerman/releases) for new versions. To update,
-run the new installer over the old one. To uninstall, use **Installed apps** in Windows' settings.
+Once a day, an installed Hackerman asks GitHub whether there's a newer version. If there is, a
+notification says so, with an **Install** button: Hackerman closes for a few seconds, installs it,
+and starts again. The new installer is checked against the key the releases are signed with before
+it runs. It's the only thing Hackerman contacts outside your network, and nothing else is sent.
+Turn it off under **Settings > General**.
+
+A copy unpacked from the zip file doesn't ask, so watch the
+[releases page](https://github.com/medAmarFilali/hackerman/releases) and replace it by hand.
+Versions before 0.14.0 have to be updated by hand once, by running the new installer over the old
+one. To uninstall, use **Installed apps** in Windows' settings.
 
 ### Checking a download
 
