@@ -5,6 +5,10 @@
 //! is. Some don't, like the usual Stremio app. Those have to be sent the keys they'd get from
 //! their own window having the focus, and the way that works depends on the player.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError, mpsc};
+use std::time::Duration;
+
 use hk_core::apps::{MediaCommand, MediaState};
 use hk_core::input::{InputEvent, KeyCode};
 use windows::Media::Control::{
@@ -30,6 +34,19 @@ const SEEK_TICKS: i64 = 10 * 10_000_000;
 const APPCOMMAND_MEDIA_NEXTTRACK: u32 = 11;
 const APPCOMMAND_MEDIA_PREVIOUSTRACK: u32 = 12;
 const APPCOMMAND_MEDIA_PLAY_PAUSE: u32 = 14;
+
+/// How long reading what's open waits for Windows' media service. It has been seen taking
+/// minutes to answer, and the list of apps shouldn't wait that long.
+const MEDIA_ANSWERS_WITHIN: Duration = Duration::from_secs(2);
+
+/// The way in to what Windows knows is playing, asked for once. Windows' media service grew
+/// busier and slower, to more than a core and minutes an answer, while a new one was asked for
+/// every 2 seconds.
+static MANAGER: Mutex<Option<SessionManager>> = Mutex::new(None);
+
+/// Set while Windows' media service hasn't answered what's playing yet, so that a stuck
+/// service isn't asked again, on another thread, every 2 seconds.
+static ASKING: AtomicBool = AtomicBool::new(false);
 
 /// What Chromium-based apps take keys in, when it isn't their main window.
 const WEB_CONTENT_WINDOW: &str = "Chrome_RenderWidgetHostHWND";
@@ -100,26 +117,65 @@ fn manager() -> windows::core::Result<SessionManager> {
     // Windows' newer APIs need this on any thread using them. It's fine if it was done before.
     // SAFETY: nothing is passed. These threads have no other use for COM to clash with.
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-    SessionManager::RequestAsync()?.join()
+    let mut kept = MANAGER.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(manager) = kept.as_ref() {
+        return Ok(manager.clone());
+    }
+    let manager = SessionManager::RequestAsync()?.join()?;
+    *kept = Some(manager.clone());
+    Ok(manager)
 }
 
 fn all_sessions() -> windows::core::Result<Vec<MediaSession>> {
-    Ok(manager()?.GetSessions()?.into_iter().collect())
+    let sessions = manager()?.GetSessions();
+    if sessions.is_err() {
+        // The media service may have restarted, which ends the one kept. The next try asks
+        // for a new one.
+        *MANAGER.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+    Ok(sessions?.into_iter().collect())
 }
 
-/// What's playing or could be, as far as players tell Windows.
+/// What's playing or could be, as far as players tell Windows, if it says in time.
 pub(super) fn sessions() -> Vec<Session> {
-    let sessions = match all_sessions() {
-        Ok(sessions) => sessions,
+    answered_within(&ASKING, MEDIA_ANSWERS_WITHIN, || match all_sessions() {
+        Ok(sessions) => sessions
+            .iter()
+            .filter_map(|session| describe(session).ok())
+            .collect(),
         Err(error) => {
             tracing::debug!(%error, "can't ask Windows what's playing");
-            return Vec::new();
+            Vec::new()
         }
-    };
-    sessions
-        .iter()
-        .filter_map(|session| describe(session).ok())
-        .collect()
+    })
+}
+
+/// What `ask` answers on a thread of its own, or nothing if that takes longer than `within`.
+/// While it still hasn't answered, it isn't asked again, so there's never more than one thread
+/// waiting.
+fn answered_within<T: Default + Send + 'static>(
+    asking: &'static AtomicBool,
+    within: Duration,
+    ask: impl FnOnce() -> T + Send + 'static,
+) -> T {
+    if asking.swap(true, Ordering::SeqCst) {
+        return T::default();
+    }
+    let (answer, answered) = mpsc::channel();
+    let started = std::thread::Builder::new()
+        .name("media-sessions".into())
+        .spawn(move || {
+            let _ = answer.send(ask());
+            asking.store(false, Ordering::SeqCst);
+        });
+    if started.is_err() {
+        asking.store(false, Ordering::SeqCst);
+        return T::default();
+    }
+    answered.recv_timeout(within).unwrap_or_else(|_| {
+        tracing::info!("Windows' media service is slow to say what's playing, so it's left out");
+        T::default()
+    })
 }
 
 fn describe(session: &MediaSession) -> windows::core::Result<Session> {
@@ -298,6 +354,91 @@ fn web_content_of(window: HWND) -> Option<HWND> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Asks the real media service what's playing 100 times, as 200 seconds of reading what's
+    /// open would, and checks that nothing piles up. It only runs on demand:
+    /// `cargo test -p hk-platform asking_what_is_playing -- --ignored --nocapture`
+    #[test]
+    #[ignore = "asks Windows' media service 100 times"]
+    fn asking_what_is_playing_over_and_over_piles_nothing_up() {
+        use std::time::Instant;
+        use windows::Win32::Foundation::CloseHandle;
+        use windows::Win32::System::Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
+        };
+        use windows::Win32::System::Threading::{
+            GetCurrentProcess, GetCurrentProcessId, GetProcessHandleCount,
+        };
+
+        /// This process's threads and handles.
+        fn counts() -> (u32, u32) {
+            // SAFETY: only reads, into a snapshot this closes.
+            unsafe {
+                let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0).unwrap();
+                let mut entry = THREADENTRY32 {
+                    dwSize: size_of::<THREADENTRY32>() as u32,
+                    ..Default::default()
+                };
+                let mut threads = 0;
+                let mut more = Thread32First(snapshot, &mut entry).is_ok();
+                while more {
+                    threads += u32::from(entry.th32OwnerProcessID == GetCurrentProcessId());
+                    more = Thread32Next(snapshot, &mut entry).is_ok();
+                }
+                let _ = CloseHandle(snapshot);
+                let mut handles = 0;
+                let _ = GetProcessHandleCount(GetCurrentProcess(), &mut handles);
+                (threads, handles)
+            }
+        }
+
+        let _ = sessions();
+        let (threads, handles) = counts();
+        let started = Instant::now();
+        let mut slowest = Duration::ZERO;
+        for _ in 0..100 {
+            let asked = Instant::now();
+            let _ = sessions();
+            slowest = slowest.max(asked.elapsed());
+        }
+        let took = started.elapsed();
+        let after = counts();
+        println!(
+            "threads {threads} -> {}, handles {handles} -> {}, 100 asks in {took:?}, slowest {slowest:?}",
+            after.0, after.1
+        );
+        assert!(slowest <= MEDIA_ANSWERS_WITHIN + Duration::from_millis(500));
+        assert!(after.0 <= threads + 2, "threads piled up");
+        assert!(after.1 <= handles + 100, "handles piled up");
+    }
+
+    #[test]
+    fn a_slow_answer_is_left_out_and_not_asked_for_again_until_it_comes() {
+        static ASKING: AtomicBool = AtomicBool::new(false);
+        let within = Duration::from_millis(50);
+        let (release, released) = mpsc::channel::<()>();
+        let stuck = move || {
+            let _ = released.recv();
+            1
+        };
+        assert_eq!(answered_within(&ASKING, within, stuck), 0, "left out");
+        assert_eq!(
+            answered_within(&ASKING, within, || 2),
+            0,
+            "not asked again while the first hasn't answered"
+        );
+
+        release.send(()).unwrap();
+        let mut answer = 0;
+        for _ in 0..100 {
+            answer = answered_within(&ASKING, within, || 3);
+            if answer == 3 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(answer, 3, "asked again once it answered");
+    }
 
     /// Pauses and restarts a real player, so it only runs on demand, with something playing
     /// that's fine to interrupt, and nothing else playing under that app's name:
