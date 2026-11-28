@@ -49,7 +49,10 @@ pub fn run_in_background() -> Result<()> {
 pub fn run_logging_to_file(options: Options, platform: impl hk_platform::Platform) -> Result<()> {
     std::fs::create_dir_all(&options.config_dir)
         .with_context(|| format!("can't create {}", options.config_dir.display()))?;
-    let log = File::create(options.config_dir.join("agent.log")).context("can't create the log")?;
+    // The last run's log says why it stopped, if it stopped by itself, so it's kept.
+    let log_path = options.config_dir.join("agent.log");
+    let _ = std::fs::rename(&log_path, options.config_dir.join("agent.previous.log"));
+    let log = File::create(log_path).context("can't create the log")?;
     tracing_subscriber::fmt()
         .with_env_filter(log_filter())
         .with_ansi(false)
