@@ -169,7 +169,7 @@ export function SettingsDialog({ state }: { state: UiState }) {
             <h3 className="border-b px-5 py-3.5 pe-12 text-sm font-medium">{heading}</h3>
             <ScrollArea className="min-h-0 flex-1">
               <div className="flex flex-col divide-y px-5 [&>*]:py-3.5">
-                {section === "general" && <General state={state} open={open} />}
+                {section === "general" && <General state={state} open={open} update={update} />}
                 {section === "cursor" && <Cursor rules={rules} update={update} />}
                 {section === "files" && <Files state={state} update={update} />}
                 {section === "media" && <AppsAndMedia rules={rules} update={update} />}
@@ -270,7 +270,15 @@ function SelectRow<T extends string>({
   );
 }
 
-function General({ state, open }: { state: UiState; open: boolean }) {
+function General({
+  state,
+  open,
+  update,
+}: {
+  state: UiState;
+  open: boolean;
+  update: (change: Partial<Rules>) => void;
+}) {
   const nameId = useId();
   const [name, setName] = useState(state.me.name);
   // Whether this starts with Windows, once that's known. Something else can change it.
@@ -332,6 +340,12 @@ function General({ state, open }: { state: UiState; open: boolean }) {
         checked={autostart ?? false}
         disabled={autostart === null}
         onChange={(on) => void changeAutostart(on)}
+      />
+      <SwitchRow
+        label="Tell me about new versions"
+        description="Asks GitHub once a day whether there's a newer version of Hackerman, and shows a notification with a button to install it. Nothing else is sent. A copy that wasn't installed, from the zip file, doesn't ask."
+        checked={state.rules.checkForUpdates}
+        onChange={(checkForUpdates) => update({ checkForUpdates })}
       />
       <LockScreen open={open} />
     </>

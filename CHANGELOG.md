@@ -3,6 +3,20 @@
 Downloads are on the [releases page](https://github.com/medAmarFilali/hackerman/releases).
 Versions before 0.10.0 weren't published.
 
+## 0.14.0
+
+### Added
+
+- **Updates in a notification.** Once a day, an installed Hackerman asks GitHub whether there's
+  a newer version, and if there is, a notification says so with an **Install** button. Hackerman
+  then installs it, after checking it's signed with the releases' key, and starts again. It's
+  the only thing Hackerman contacts outside your network, and it can be turned off under
+  **Settings > General**. This version still has to be installed by hand, once.
+
+### Known limits
+
+- Installing from the notification can only be tried once there's a version after this one.
+
 ## 0.13.1
 
 ### Added

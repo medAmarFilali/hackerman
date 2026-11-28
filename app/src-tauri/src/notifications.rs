@@ -161,6 +161,38 @@ pub fn show(_app: &AppHandle, arrival: Arrival) {
     tracing::info!(title = arrival.title, "no notifications on this system yet");
 }
 
+/// That a newer version is out, with a button to install it.
+#[cfg(windows)]
+pub fn offer_update(app: &AppHandle, version: String) {
+    use tauri_winrt_notification::Toast;
+
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let id = app.config().identifier.clone();
+        let toast = Toast::new(&id)
+            .title(&shortened(&format!("Hackerman {version} is out")))
+            .text1(
+                "Install it now? Hackerman closes for a few seconds, and starts again by itself.",
+            )
+            .add_button("Install", "install")
+            .on_activated(move |action| {
+                match action.as_deref() {
+                    Some("install") => crate::updates::install(app.clone()),
+                    _ => crate::show_window(&app),
+                }
+                Ok(())
+            });
+        if let Err(error) = toast.show() {
+            tracing::warn!(%error, "can't show a notification");
+        }
+    });
+}
+
+#[cfg(not(windows))]
+pub fn offer_update(_app: &AppHandle, version: String) {
+    tracing::info!(version, "a newer version is out");
+}
+
 #[cfg(test)]
 mod tests {
     use hk_core::device::Fingerprint;

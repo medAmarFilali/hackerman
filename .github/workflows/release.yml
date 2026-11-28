@@ -47,6 +47,10 @@ jobs:
         working-directory: app
       - run: pnpm tauri build
         working-directory: app
+        env:
+          # Signs the installer, so installed copies can tell an update came from these releases.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
       # Only the agent, which needs no screen, on a channel and in a folder of its own.
       - name: Check that the program starts
@@ -74,6 +78,19 @@ jobs:
           Copy-Item target\release\hackerman.exe, LICENSE-MIT, LICENSE-APACHE, THIRD-PARTY-NOTICES.md portable\
           Compress-Archive -Path portable\* -DestinationPath "downloads\Hackerman_${version}_x64-portable.zip"
           Copy-Item THIRD-PARTY-NOTICES.md downloads\
+          # What installed copies read to find out about this version.
+          $signature = (Get-Content "target\release\bundle\nsis\Hackerman_${version}_x64-setup.exe.sig" -Raw).Trim()
+          $latest = [ordered]@{
+            version = $version
+            pub_date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'")
+            platforms = @{
+              'windows-x86_64' = @{
+                signature = $signature
+                url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$version/Hackerman_${version}_x64-setup.exe"
+              }
+            }
+          }
+          [IO.File]::WriteAllText("$PWD\downloads\latest.json", ($latest | ConvertTo-Json -Depth 4))
           Push-Location downloads
           $sums = Get-ChildItem -File | ForEach-Object {
             '{0}  {1}' -f (Get-FileHash $_.Name -Algorithm SHA256).Hash.ToLower(), $_.Name

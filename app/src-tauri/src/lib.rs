@@ -5,6 +5,7 @@
 
 mod lock_screen;
 mod notifications;
+mod updates;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -188,6 +189,7 @@ pub fn run() {
             told_about_dev: Mutex::new(None),
         })
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec![HIDDEN_ARGUMENT]),
@@ -220,6 +222,7 @@ pub fn run() {
                 show_window(app.handle());
             }
             tauri::async_runtime::spawn(follow_agent(app.handle().clone(), requests_rx));
+            tauri::async_runtime::spawn(updates::keep_checking(app.handle().clone()));
             Ok(())
         })
         .run(tauri::generate_context!())
@@ -295,15 +298,20 @@ fn show_sharing_in_tray(app: &AppHandle, state: &UiState) {
 }
 
 fn quit_everything(app: &AppHandle) {
-    let bridge = app.state::<Bridge>();
-    bridge.quitting.store(true, Ordering::SeqCst);
-    let _ = bridge.requests.send(Request::Shutdown);
+    stop_agent(app);
     // `follow_agent` exits as soon as the agent has gone. This is in case it doesn't.
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(QUIT_TIMEOUT).await;
         app.exit(0);
     });
+}
+
+/// Tells the agent to stop, and not to be started again.
+fn stop_agent(app: &AppHandle) {
+    let bridge = app.state::<Bridge>();
+    bridge.quitting.store(true, Ordering::SeqCst);
+    let _ = bridge.requests.send(Request::Shutdown);
 }
 
 fn is_quitting(app: &AppHandle) -> bool {

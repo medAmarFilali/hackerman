@@ -58,6 +58,7 @@ function stateWith(change: Partial<UiState> = {}): UiState {
       },
       memoryAlerts: { enabled: false, limitMb: 4096 },
       devFolders: [],
+      checkForUpdates: true,
     },
     enabled: true,
     locked: false,

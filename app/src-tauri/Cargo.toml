@@ -29,6 +29,8 @@ tauri = { version = "2.12.5", features = ["tray-icon"] }
 tauri-plugin-autostart = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-single-instance = "2.5.5"
+# Windows' own TLS. Its default rustls and zip support bring in more than an installer update needs.
+tauri-plugin-updater = { version = "2.12.0", default-features = false, features = ["native-tls", "system-proxy"] }
 tokio.workspace = true
 tracing.workspace = true
 

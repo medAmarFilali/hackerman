@@ -18,8 +18,10 @@ latest version only.
   ends the attempt.
 - **Connections.** All traffic between computers is QUIC with mutual TLS. Each computer has its own
   certificate, and only certificates pinned during pairing are accepted.
-- **No server.** Nothing goes through a server, and Hackerman contacts nothing outside your local
-  network.
+- **No server.** Nothing goes through a server. The only thing Hackerman contacts outside your local
+  network is GitHub, once a day, to ask for the latest version, unless that's turned off under
+  **Settings > General**. A new version is only installed when you say so, and only if it's signed
+  with the key the releases are signed with, whose public half is built into Hackerman.
 - **The local channel.** The app talks to its background agent over a named pipe that only the
   current user and the system can open.
 
