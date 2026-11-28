@@ -402,7 +402,8 @@ and of the one the cursor was on.
   as positions.
 - Ctrl+Alt+Del always goes to the computer you pressed it on.
 
-If something goes wrong, the log is at `%APPDATA%\Hackerman\agent.log`.
+If something goes wrong, the log is at `%APPDATA%\Hackerman\agent.log`. The one from before
+Hackerman last started is `agent.previous.log` beside it.
 
 ## Building
 

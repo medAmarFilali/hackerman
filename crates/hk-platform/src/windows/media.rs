@@ -6,7 +6,7 @@
 //! their own window having the focus, and the way that works depends on the player.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, PoisonError, mpsc};
+use std::sync::{Mutex, Once, PoisonError, mpsc};
 use std::time::Duration;
 
 use hk_core::apps::{MediaCommand, MediaState};
@@ -17,7 +17,7 @@ use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSessionPlaybackStatus as PlaybackStatus,
 };
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoIncrementMTAUsage, CoInitializeEx};
 use windows::Win32::UI::Input::KeyboardAndMouse::{MAPVK_VK_TO_VSC, MapVirtualKeyW};
 use windows::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, PostMessageW, WM_APPCOMMAND, WM_KEYDOWN, WM_KEYUP,
@@ -47,6 +47,9 @@ static MANAGER: Mutex<Option<SessionManager>> = Mutex::new(None);
 /// Set while Windows' media service hasn't answered what's playing yet, so that a stuck
 /// service isn't asked again, on another thread, every 2 seconds.
 static ASKING: AtomicBool = AtomicBool::new(false);
+
+/// Whether the log has said the media service is slow, which is enough to say once.
+static SAID_SLOW: AtomicBool = AtomicBool::new(false);
 
 /// What Chromium-based apps take keys in, when it isn't their main window.
 const WEB_CONTENT_WINDOW: &str = "Chrome_RenderWidgetHostHWND";
@@ -114,6 +117,7 @@ fn app_from_source(source: &str) -> String {
 }
 
 fn manager() -> windows::core::Result<SessionManager> {
+    keep_apartment();
     // Windows' newer APIs need this on any thread using them. It's fine if it was done before.
     // SAFETY: nothing is passed. These threads have no other use for COM to clash with.
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
@@ -124,6 +128,20 @@ fn manager() -> windows::core::Result<SessionManager> {
     let manager = SessionManager::RequestAsync()?.join()?;
     *kept = Some(manager.clone());
     Ok(manager)
+}
+
+/// Keeps COM's multithreaded apartment for as long as the program runs. The manager kept belongs
+/// to it, and is used from threads that come and go: the apartment goes with the last of them,
+/// which left the manager kept from 0.14.1 unusable, and the agent crashing.
+fn keep_apartment() {
+    static KEPT: Once = Once::new();
+    KEPT.call_once(|| {
+        // SAFETY: nothing is passed in. Its cookie is for giving the apartment up, which never
+        // happens.
+        if let Err(error) = unsafe { CoIncrementMTAUsage() } {
+            tracing::warn!(%error, "can't keep COM going for the media service");
+        }
+    });
 }
 
 fn all_sessions() -> windows::core::Result<Vec<MediaSession>> {
@@ -173,7 +191,11 @@ fn answered_within<T: Default + Send + 'static>(
         return T::default();
     }
     answered.recv_timeout(within).unwrap_or_else(|_| {
-        tracing::info!("Windows' media service is slow to say what's playing, so it's left out");
+        if !SAID_SLOW.swap(true, Ordering::Relaxed) {
+            tracing::info!(
+                "Windows' media service is slow to say what's playing, so it's left out"
+            );
+        }
         T::default()
     })
 }
@@ -354,6 +376,24 @@ fn web_content_of(window: HWND) -> Option<HWND> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What keeping the apartment is for. Run alone, it fails without it. With another test using
+    /// COM at the same time, it would pass either way.
+    #[test]
+    fn the_apartment_outlives_the_threads_that_use_it() {
+        use windows::Win32::System::Com::{APTTYPE, APTTYPEQUALIFIER, CoGetApartmentType};
+        keep_apartment();
+        std::thread::spawn(|| {
+            // SAFETY: nothing is passed.
+            let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        })
+        .join()
+        .unwrap();
+        let (mut kind, mut qualifier) = (APTTYPE::default(), APTTYPEQUALIFIER::default());
+        // This thread never set COM up, so it only gets an apartment if the one kept is there.
+        // SAFETY: two plain values for Windows to fill in.
+        assert!(unsafe { CoGetApartmentType(&raw mut kind, &raw mut qualifier) }.is_ok());
+    }
 
     /// Asks the real media service what's playing 100 times, as 200 seconds of reading what's
     /// open would, and checks that nothing piles up. It only runs on demand:

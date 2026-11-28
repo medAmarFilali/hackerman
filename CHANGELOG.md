@@ -3,6 +3,21 @@
 Downloads are on the [releases page](https://github.com/medAmarFilali/hackerman/releases).
 Versions before 0.10.0 weren't published.
 
+## 0.14.2
+
+### Fixed
+
+- **Hackerman stopping and starting again every few seconds**, since 0.14.1, which other
+  computers saw as it dropping off and coming back. 0.14.1 kept Windows' way in to what's
+  playing, but used it from threads that come and go, and once the last of them ended, what it
+  depends on went with it. That's now kept for as long as Hackerman runs.
+
+### Changed
+
+- The log from before Hackerman last started is kept beside the new one, as
+  `agent.previous.log`, so it can say why it stopped.
+- That Windows' media service is slow is only logged once.
+
 ## 0.14.1
 
 ### Fixed
